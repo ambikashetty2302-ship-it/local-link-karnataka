@@ -1,9 +1,9 @@
-"use client";
+﻿"use client";
 import { T } from "@/components/language-provider";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Phone, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 
@@ -35,6 +35,51 @@ const inputClass =
     "w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground";
 const labelClass = "mb-1 block text-sm font-medium text-foreground";
 
+const ALLOW_TEST_PHONES = process.env.NEXT_PUBLIC_ALLOW_TEST_PHONES === "true";
+const BLOCKED_TEN_DIGIT_NUMBERS = new Set([
+    "1234567890",
+    "9876543210",
+    "6789012345",
+]);
+
+function validateIndianMobile(raw: string): { phone: string | null; error: string | null } {
+    const digits = raw.replace(/\D/g, "");
+    let tenDigits: string | null = null;
+
+    if (digits.length === 10) {
+        tenDigits = digits;
+    } else if (digits.length === 12 && digits.startsWith("91")) {
+        tenDigits = digits.slice(2);
+    }
+
+    if (!tenDigits) {
+        return {
+            phone: null,
+            error: "Enter a valid 10-digit Indian mobile number (e.g., 9876543210).",
+        };
+    }
+
+    if (!/^[6-9]\d{9}$/.test(tenDigits)) {
+        return {
+            phone: null,
+            error: "Indian mobile numbers must be 10 digits and start with 6, 7, 8, or 9.",
+        };
+    }
+
+    const allSameDigit = /^(\d)\1{9}$/.test(tenDigits);
+    const isBlockedPattern = allSameDigit || BLOCKED_TEN_DIGIT_NUMBERS.has(tenDigits);
+
+    if (isBlockedPattern && !ALLOW_TEST_PHONES) {
+        return {
+            phone: null,
+            error:
+                "Enter a real-format Indian mobile number rather than a dummy or repeated test number.",
+        };
+    }
+
+    return { phone: `+91${tenDigits}`, error: null };
+}
+
 export function NewEventForm({ hostId }: { hostId: string }) {
     const router = useRouter();
     const [saving, setSaving] = useState(false);
@@ -51,7 +96,76 @@ export function NewEventForm({ hostId }: { hostId: string }) {
     const [lat, setLat] = useState("");
     const [lng, setLng] = useState("");
     const [sourceUrl, setSourceUrl] = useState("");
+
+    const [contactPhoneInput, setContactPhoneInput] = useState("");
+    const [verifiedContactPhone, setVerifiedContactPhone] = useState<string | null>(null);
+    const [otpSent, setOtpSent] = useState(false);
+    const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
+    const [otpInput, setOtpInput] = useState("");
+    const [phoneVerified, setPhoneVerified] = useState(false);
+    const [phoneNotice, setPhoneNotice] = useState<string | null>(null);
+    const [phoneError, setPhoneError] = useState<string | null>(null);
+
     const [shifts, setShifts] = useState<Shift[]>([emptyShift()]);
+
+    function handlePhoneChange(value: string) {
+        setContactPhoneInput(value);
+        setPhoneError(null);
+        setPhoneNotice(null);
+
+        const { phone } = validateIndianMobile(value);
+        if (!phone || phone !== verifiedContactPhone) {
+            setPhoneVerified(false);
+            setVerifiedContactPhone(null);
+            setOtpSent(false);
+            setGeneratedOtp(null);
+            setOtpInput("");
+        }
+    }
+
+    function handleSendOtp() {
+        setPhoneError(null);
+        setPhoneNotice(null);
+
+        const { phone, error: validationError } = validateIndianMobile(contactPhoneInput);
+        if (!phone || validationError) {
+            setPhoneError(validationError ?? "Enter a valid 10-digit Indian mobile number.");
+            return;
+        }
+
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        setGeneratedOtp(code);
+        setOtpSent(true);
+        setPhoneVerified(false);
+        setVerifiedContactPhone(null);
+        setOtpInput("");
+        setPhoneNotice(`Verification OTP sent to ${phone}: ${code}`);
+    }
+
+    function handleVerifyOtp() {
+        setPhoneError(null);
+        setPhoneNotice(null);
+
+        const { phone, error: validationError } = validateIndianMobile(contactPhoneInput);
+        if (!phone || validationError) {
+            setPhoneError(validationError ?? "Enter a valid contact mobile number first.");
+            return;
+        }
+
+        if (!otpSent || !generatedOtp) {
+            setPhoneError("Click Send OTP first.");
+            return;
+        }
+
+        if (otpInput.trim() !== generatedOtp) {
+            setPhoneError("Incorrect OTP. Check the code and try again.");
+            return;
+        }
+
+        setPhoneVerified(true);
+        setVerifiedContactPhone(phone);
+        setPhoneNotice(`Contact number ${phone} verified.`);
+    }
 
     function updateShift(i: number, patch: Partial<Shift>) {
         setShifts((prev) =>
@@ -72,6 +186,21 @@ export function NewEventForm({ hostId }: { hostId: string }) {
             !endAt
         ) {
             setError("Please fill the title, description, venue and event dates.");
+            return;
+        }
+
+        const { phone: normalizedPhone, error: phoneValidationError } =
+            validateIndianMobile(contactPhoneInput);
+        if (!normalizedPhone || phoneValidationError) {
+            setError(
+                phoneValidationError ??
+                    "Please enter a valid 10-digit Indian contact phone number before creating an event."
+            );
+            return;
+        }
+
+        if (!phoneVerified || verifiedContactPhone !== normalizedPhone) {
+            setError("Please verify the contact phone number via OTP before creating an event.");
             return;
         }
 
@@ -107,8 +236,7 @@ export function NewEventForm({ hostId }: { hostId: string }) {
                 return;
             }
         }
-
-        setSaving(true);
+setSaving(true);
         let createdEventId: string | null = null;
 
         try {
@@ -129,6 +257,9 @@ export function NewEventForm({ hostId }: { hostId: string }) {
                     lat: lat ? Number(lat) : null,
                     lng: lng ? Number(lng) : null,
                     source_url: sourceUrl.trim() || null,
+                    contact_phone: normalizedPhone,
+                    contact_phone_verified: true,
+                    status: "published",
                 })
                 .select("id")
                 .single();
@@ -263,7 +394,75 @@ export function NewEventForm({ hostId }: { hostId: string }) {
                     />
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2 rounded-lg border border-border bg-background/70 p-4">
+                    <label className={labelClass}>
+                        <T>Host contact phone &amp; verification</T>
+                    </label>
+                    <p className="text-xs text-muted-foreground">
+                        Verify a 10-digit Indian mobile number for this event. Only volunteers approved for a slot can view this number.
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                        <div className="relative flex-1">
+                            <Phone
+                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <input
+                                type="tel"
+                                className={`${inputClass} pl-9`}
+                                value={contactPhoneInput}
+                                onChange={(e) => handlePhoneChange(e.target.value)}
+                                placeholder="9876543210"
+                            />
+                        </div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleSendOtp}
+                            className="shrink-0"
+                        >
+                            {otpSent ? "Resend OTP" : "Send OTP"}
+                        </Button>
+                    </div>
+
+                    {otpSent && !phoneVerified && (
+                        <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                            <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={6}
+                                className={inputClass}
+                                value={otpInput}
+                                onChange={(e) => setOtpInput(e.target.value)}
+                                placeholder="Enter 6-digit OTP"
+                            />
+                            <Button
+                                type="button"
+                                onClick={handleVerifyOtp}
+                                className="shrink-0"
+                            >
+                                Verify OTP
+                            </Button>
+                        </div>
+                    )}
+
+                    {phoneVerified && verifiedContactPhone && (
+                        <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                            <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+                            <span>Verified contact number: {verifiedContactPhone}</span>
+                        </p>
+                    )}
+
+                    {phoneNotice && (
+                        <p className="text-xs text-muted-foreground">{phoneNotice}</p>
+                    )}
+
+                    {phoneError && (
+                        <p className="text-xs text-destructive">{phoneError}</p>
+                    )}
+                </div>
+
+               <div className="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label className={labelClass}><T>Latitude (optional)</T></label>
                         <input

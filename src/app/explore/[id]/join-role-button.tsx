@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 import { T } from "@/components/language-provider";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, HandHeart, Loader2, LogIn } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Clock, HandHeart, Loader2, LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 
@@ -56,6 +56,7 @@ export function JoinRoleButton({
     }
 
     const isJoined = signupId !== null && status !== "cancelled";
+    const isConfirmed = status === "confirmed" || status === "completed";
 
     async function handleJoin() {
         setError(null);
@@ -130,8 +131,18 @@ export function JoinRoleButton({
             {isJoined ? (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-3 py-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
-                        <CheckCircle2 className="size-4" aria-hidden="true" />
-                        <span><T>Registered</T></span>
+                        {isConfirmed ? (
+                            <CheckCircle2 className="size-4" aria-hidden="true" />
+                        ) : (
+                            <Clock className="size-4" aria-hidden="true" />
+                        )}
+                        <span>
+                            {isConfirmed ? (
+                                <T>Approved</T>
+                            ) : (
+                                <T>Pending approval</T>
+                            )}
+                        </span>
                     </span>
                     <button
                         type="button"
@@ -154,7 +165,7 @@ export function JoinRoleButton({
                     ) : (
                         <HandHeart className="size-3.5" aria-hidden="true" />
                     )}
-                    <span>{isFull ? "Shift full" : "Join as volunteer"}</span>
+                    <span>{isFull ? "Shift full" : "Apply to volunteer"}</span>
                 </Button>
             )}
 

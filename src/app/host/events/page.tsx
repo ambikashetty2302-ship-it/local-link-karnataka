@@ -1,18 +1,18 @@
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { Calendar, Plus, QrCode, Users } from "lucide-react";
+import { Calendar, MapPin, Plus, QrCode, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/components/language-provider";
+import { PublishEventButton } from "./publish-event-button";
 
 type EventRow = {
     id: string;
     title: string;
     status: string | null;
-    city: string | null;
     venue_name: string | null;
-    start_date: string | null;
+    start_at: string | null;
 };
 
 async function HostEventsContent() {
@@ -33,9 +33,9 @@ async function HostEventsContent() {
 
     if (!host) redirect("/host/setup");
 
-    const { data: events } = await supabase
+    const { data: events, error: eventsError } = await supabase
         .from("events")
-        .select("id, title, status, city, venue_name, start_date")
+        .select("id, title, status, venue_name, start_at")
         .eq("host_id", host.id)
         .order("created_at", { ascending: false });
 
@@ -61,6 +61,12 @@ async function HostEventsContent() {
                 </Link>
             </div>
 
+            {eventsError && (
+                <p className="mt-6 rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-900">
+                    Could not load festivals: {eventsError.message}
+                </p>
+            )}
+
             {list.length === 0 ? (
                 <div className="mt-6 rounded-xl border border-border bg-card p-6 text-center shadow-soft">
                     <p className="text-sm text-muted-foreground">
@@ -83,15 +89,31 @@ async function HostEventsContent() {
                                         </span>
                                     )}
                                 </div>
-                                <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                                    <Calendar className="size-3.5 text-primary" aria-hidden="true" />
-                                    <span>
-                                        {[ev.venue_name, ev.city].filter(Boolean).join(", ") || "Location TBD"}
+                                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <MapPin className="size-3.5 text-primary" aria-hidden="true" />
+                                        <span>{ev.venue_name || "Location TBD"}</span>
                                     </span>
-                                </p>
+                                    {ev.start_at && (
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <Calendar className="size-3.5 text-primary" aria-hidden="true" />
+                                            <span>
+                                                {new Date(ev.start_at).toLocaleDateString("en-IN", {
+                                                    day: "numeric",
+                                                    month: "short",
+                                                    year: "numeric",
+                                                    timeZone: "Asia/Kolkata",
+                                                })}
+                                            </span>
+                                        </span>
+                                    )}
+                                </div>
                             </div>
 
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                                {ev.status !== "published" && (
+                                    <PublishEventButton eventId={ev.id} />
+                                )}
                                 <Link
                                     href={`/host/events/${ev.id}`}
                                     className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"

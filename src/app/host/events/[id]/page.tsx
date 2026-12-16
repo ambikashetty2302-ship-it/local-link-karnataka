@@ -1,9 +1,10 @@
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Clock, MessageCircle, Phone } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { SignupApprovalButtons } from "./signup-approval-buttons";
 
 type PageProps = {
     params: Promise<{ id: string }>;
@@ -18,8 +19,18 @@ type Role = {
     reporting_point_note: string | null;
 };
 
+type RosterApplicantRow = {
+    signup_id: string;
+    role_id: string;
+    user_id: string;
+    status: string;
+    full_name: string | null;
+    phone: string | null;
+};
+
 const STATUS_LABEL: Record<string, string> = {
-    registered: "Registered",
+    registered: "Pending approval",
+    confirmed: "Approved",
     completed: "Completed",
     no_show: "No show",
 };
@@ -80,20 +91,58 @@ async function RosterContent({ params }: PageProps) {
         .sort((a, b) => a.shift_start.localeCompare(b.shift_start));
     const roleIds = roles.map((r) => r.id);
 
-    const { data: signups } = roleIds.length
-        ? await supabase
-            .from("signups")
-            .select("id, role_id, user_id, status")
-            .in("role_id", roleIds)
-            .neq("status", "cancelled")
-        : { data: [] as { id: string; role_id: string; user_id: string; status: string }[] };
+    let applicantRows: RosterApplicantRow[] = [];
+    let rpcWarning: string | null = null;
 
-    const userIds = Array.from(new Set((signups ?? []).map((s) => s.user_id)));
-    const { data: profiles } = userIds.length
-        ? await supabase.from("profiles").select("id, full_name, phone").in("id", userIds)
-        : { data: [] as { id: string; full_name: string | null; phone: string | null }[] };
+    if (roleIds.length > 0) {
+        const { data: rpcRows, error: rpcError } = await supabase.rpc(
+            "get_roster_applicants",
+            { p_event_id: id }
+        );
 
-    const profileById = new Map((profiles ?? []).map((p) => [p.id, p]));
+        if (!rpcError && Array.isArray(rpcRows)) {
+            applicantRows = rpcRows as RosterApplicantRow[];
+        } else {
+            if (rpcError) {
+                rpcWarning = rpcError.message;
+            }
+            const { data: signups } = await supabase
+                .from("signups")
+                .select("id, role_id, user_id, status")
+                .in("role_id", roleIds)
+                .neq("status", "cancelled");
+
+            const userIds = Array.from(new Set((signups ?? []).map((s) => s.user_id)));
+            const { data: profiles } = userIds.length
+                ? await supabase.from("profiles").select("*").in("id", userIds)
+                : { data: [] as Record<string, unknown>[] };
+
+            const profileById = new Map<string, { full_name: string | null; phone: string | null }>();
+            for (const row of profiles ?? []) {
+                const displayName =
+                    (typeof row.full_name === "string" && row.full_name.trim()) ||
+                    (typeof row.name === "string" && row.name.trim()) ||
+                    null;
+                profileById.set(String(row.id), {
+                    full_name: displayName,
+                    phone: typeof row.phone === "string" ? row.phone : null,
+                });
+            }
+
+            applicantRows = (signups ?? []).map((s) => {
+                const p = profileById.get(s.user_id);
+                const isApproved = s.status === "confirmed" || s.status === "completed";
+                return {
+                    signup_id: s.id,
+                    role_id: s.role_id,
+                    user_id: s.user_id,
+                    status: s.status,
+                    full_name: p?.full_name ?? null,
+                    phone: isApproved ? p?.phone ?? null : null,
+                };
+            });
+        }
+    }
 
     return (
         <main className="mx-auto min-h-screen max-w-3xl px-4 py-10 sm:px-6">
@@ -107,8 +156,13 @@ async function RosterContent({ params }: PageProps) {
                 {event.title}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-                Volunteers who have signed up. Contact them to confirm they are coming.
+                Select who volunteers for each shift. Contact details unlock once a volunteer is approved.
             </p>
+            {rpcWarning && (
+                <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Roster lookup note: {rpcWarning}
+                </p>
+            )}
             <Link
                 href={`/host/events/${id}/checkin`}
                 className="mt-3 inline-flex rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -123,7 +177,10 @@ async function RosterContent({ params }: PageProps) {
             ) : (
                 <div className="mt-6 space-y-5">
                     {roles.map((role) => {
-                        const roleSignups = (signups ?? []).filter((s) => s.role_id === role.id);
+                        const roleSignups = applicantRows.filter((s) => s.role_id === role.id);
+                        const approvedCount = roleSignups.filter(
+                            (s) => s.status === "confirmed" || s.status === "completed"
+                        ).length;
                         return (
                             <section
                                 key={role.id}
@@ -132,7 +189,7 @@ async function RosterContent({ params }: PageProps) {
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                     <h2 className="font-semibold text-foreground">{role.role_name}</h2>
                                     <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-foreground">
-                                        {roleSignups.length} of {role.slots_needed} filled
+                                        {approvedCount} of {role.slots_needed} approved ({roleSignups.length} applicants)
                                     </span>
                                 </div>
                                 <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -142,46 +199,60 @@ async function RosterContent({ params }: PageProps) {
 
                                 {roleSignups.length === 0 ? (
                                     <p className="mt-4 text-sm text-muted-foreground">
-                                        No volunteers yet.
+                                        No applicants yet.
                                     </p>
                                 ) : (
                                     <ul className="mt-4 divide-y divide-border">
                                         {roleSignups.map((s) => {
-                                            const p = profileById.get(s.user_id);
+                                            const isApproved =
+                                                s.status === "confirmed" || s.status === "completed";
+                                            const visiblePhone = isApproved ? s.phone : null;
                                             return (
                                                 <li
-                                                    key={s.id}
+                                                    key={s.signup_id}
                                                     className="flex flex-wrap items-center justify-between gap-3 py-3"
                                                 >
                                                     <div>
                                                         <p className="text-sm font-medium text-foreground">
-                                                            {p?.full_name || "Volunteer"}
+                                                            {s.full_name || "Volunteer"}
                                                         </p>
                                                         <p className="text-xs text-muted-foreground">
                                                             {STATUS_LABEL[s.status] ?? s.status}
-                                                            {p?.phone ? ` · ${p.phone}` : " · No phone number"}
+                                                            {visiblePhone
+                                                                ? ` · ${visiblePhone}`
+                                                                : s.status === "registered"
+                                                                    ? " · Approve to view contact number"
+                                                                    : ""}
                                                         </p>
                                                     </div>
-                                                    {p?.phone && (
-                                                        <div className="flex gap-2">
-                                                            <a
-                                                                href={`tel:${p.phone}`}
-                                                                className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-                                                            >
-                                                                <Phone className="size-3.5" aria-hidden="true" />
-                                                                <span>Call</span>
-                                                            </a>
-                                                            <a
-                                                                href={`https://wa.me/${whatsappNumber(p.phone)}`}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-                                                            >
-                                                                <MessageCircle className="size-3.5" aria-hidden="true" />
-                                                                <span>WhatsApp</span>
-                                                            </a>
-                                                        </div>
-                                                    )}
+
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <SignupApprovalButtons
+                                                            signupId={s.signup_id}
+                                                            currentStatus={s.status}
+                                                        />
+
+                                                        {visiblePhone && (
+                                                            <>
+                                                                <a
+                                                                    href={`tel:${visiblePhone}`}
+                                                                    className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+                                                                >
+                                                                    <Phone className="size-3.5" aria-hidden="true" />
+                                                                    <span>Call</span>
+                                                                </a>
+                                                                <a
+                                                                    href={`https://wa.me/${whatsappNumber(visiblePhone)}`}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+                                                                >
+                                                                    <MessageCircle className="size-3.5" aria-hidden="true" />
+                                                                    <span>WhatsApp</span>
+                                                                </a>
+                                                            </>
+                                                        )}
+                                                    </div>
                                                 </li>
                                             );
                                         })}
