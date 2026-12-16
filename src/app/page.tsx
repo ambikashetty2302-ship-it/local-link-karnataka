@@ -1,8 +1,29 @@
+﻿"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Compass, HandHeart, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export default function HomePage() {
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+
+  function goToExplore(searchText: string) {
+    const trimmed = searchText.trim();
+    if (trimmed) {
+      router.push(`/explore?q=${encodeURIComponent(trimmed)}`);
+    } else {
+      router.push("/explore");
+    }
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    goToExplore(query);
+  }
+
   return (
     <section
       aria-labelledby="hero-heading"
@@ -29,7 +50,7 @@ export default function HomePage() {
           samithis, and build a record of your service.
         </p>
 
-        <div className="mt-9 w-full max-w-xl">
+        <form onSubmit={handleSubmit} className="mt-9 w-full max-w-xl">
           <div className="relative flex items-center rounded-lg border border-border bg-card p-1.5 shadow-soft transition-shadow focus-within:border-primary/40 focus-within:ring-3 focus-within:ring-primary/15">
             <Search
               className="pointer-events-none absolute left-4 size-4 text-muted-foreground"
@@ -37,6 +58,8 @@ export default function HomePage() {
             />
             <Input
               type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
               aria-label="Search events, cities, or hosts"
               placeholder="Search events, towns, or hosts (e.g., Mysuru, Udupi)..."
               className="h-11 border-0 bg-transparent pr-3 pl-9 text-sm text-foreground shadow-none placeholder:text-muted-foreground focus-visible:ring-0 sm:text-base"
@@ -45,7 +68,7 @@ export default function HomePage() {
 
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Button
-              type="button"
+              type="submit"
               size="lg"
               className="h-11 w-full gap-2 rounded-lg bg-primary px-6 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 sm:w-auto"
             >
@@ -57,13 +80,14 @@ export default function HomePage() {
               type="button"
               variant="outline"
               size="lg"
+              onClick={() => router.push("/explore")}
               className="h-11 w-full gap-2 rounded-lg border-border bg-card px-6 text-sm font-medium text-foreground shadow-xs hover:border-accent/60 hover:bg-secondary sm:w-auto"
             >
               <HandHeart className="size-4 text-primary" aria-hidden="true" />
               <span>Volunteer with us</span>
             </Button>
           </div>
-        </div>
+        </form>
       </div>
     </section>
   );
