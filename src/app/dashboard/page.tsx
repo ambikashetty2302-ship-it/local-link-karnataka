@@ -1,4 +1,4 @@
-﻿import { Suspense } from "react";
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -101,7 +101,7 @@ function formatShiftRange(startAt: string, endAt: string) {
   const day = new Date(startAt).toLocaleDateString("en-IN", dateOpts);
   const start = new Date(startAt).toLocaleTimeString("en-IN", timeOpts);
   const end = new Date(endAt).toLocaleTimeString("en-IN", timeOpts);
-  return `${day}, ${start} – ${end} IST`;
+  return `${day}, ${start} � ${end} IST`;
 }
 
 function whatsappNumber(phone: string) {
@@ -175,10 +175,13 @@ async function DashboardContent() {
     { checked_in_at: string | null; checked_out_at: string | null }
   >();
   if (signupIds.length > 0) {
-    const { data: attRows } = await supabase
+    const { data: attRows, error: attError } = await supabase
       .from("attendance")
       .select("signup_id, checked_in_at, checked_out_at")
       .in("signup_id", signupIds);
+    if (attError) {
+      console.error("Dashboard attendance query error:", attError);
+    }
     for (const row of attRows ?? []) {
       attendanceBySignupId.set(row.signup_id, {
         checked_in_at: row.checked_in_at,

@@ -1,4 +1,4 @@
-﻿import { Suspense } from "react";
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -118,11 +118,15 @@ async function CertificateContent({
     );
   }
 
-  const { data: attendance } = await supabase
+  const { data: attendance, error: attendanceError } = await supabase
     .from("attendance")
     .select("checked_in_at, checked_out_at, approved_at")
     .eq("signup_id", signup.id)
     .maybeSingle();
+
+  if (attendanceError) {
+    console.error("Certificate attendance query error:", attendanceError);
+  }
 
   if (!attendance?.checked_in_at || !attendance?.checked_out_at) {
     return (
