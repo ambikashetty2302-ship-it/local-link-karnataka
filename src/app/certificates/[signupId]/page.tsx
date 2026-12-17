@@ -26,7 +26,12 @@ function formatDate(dateStr: string) {
   });
 }
 
-async function CertificateContent({ signupId }: { signupId: string }) {
+async function CertificateContent({
+  paramsPromise,
+}: {
+  paramsPromise: Promise<{ signupId: string }>;
+}) {
+  const { signupId } = await paramsPromise;
   await connection();
   const supabase = await createClient();
 
@@ -245,12 +250,11 @@ async function CertificateContent({ signupId }: { signupId: string }) {
   );
 }
 
-export default async function CertificatePage({
+export default function CertificatePage({
   params,
 }: {
   params: Promise<{ signupId: string }>;
 }) {
-  const { signupId } = await params;
   return (
     <Suspense
       fallback={
@@ -259,7 +263,7 @@ export default async function CertificatePage({
         </main>
       }
     >
-      <CertificateContent signupId={signupId} />
+      <CertificateContent paramsPromise={params} />
     </Suspense>
   );
 }
