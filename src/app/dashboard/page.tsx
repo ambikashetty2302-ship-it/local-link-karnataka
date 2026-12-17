@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import {
+  Award,
   Building2,
   Calendar,
   Clock,
@@ -167,6 +168,24 @@ async function DashboardContent() {
     .order("created_at", { ascending: false });
 
   const signupList = (signups ?? []) as SignupRow[];
+
+  const signupIds = signupList.map((s) => s.id);
+  const attendanceBySignupId = new Map<
+    string,
+    { checked_in_at: string | null; checked_out_at: string | null }
+  >();
+  if (signupIds.length > 0) {
+    const { data: attRows } = await supabase
+      .from("attendance")
+      .select("signup_id, checked_in_at, checked_out_at")
+      .in("signup_id", signupIds);
+    for (const row of attRows ?? []) {
+      attendanceBySignupId.set(row.signup_id, {
+        checked_in_at: row.checked_in_at,
+        checked_out_at: row.checked_out_at,
+      });
+    }
+  }
 
   const confirmedEventIds = Array.from(
     new Set(
@@ -427,6 +446,10 @@ async function DashboardContent() {
                   hostContact?.event_contact_phone ||
                   hostContact?.contact_phone ||
                   null;
+                const att = attendanceBySignupId.get(item.id);
+                const hasCheckedOut = Boolean(
+                  att?.checked_in_at && att?.checked_out_at
+                );
 
                 const statusLabel =
                   item.status === "registered"
@@ -532,6 +555,23 @@ async function DashboardContent() {
                             href={`https://wa.me/${whatsappNumber(sharedPhone)}`}
                             target="_blank"
                             rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-md border border-border bg-card
+                            {isConfirmed && sharedPhone && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 pt-1 text-xs">
+                          <span className="font-medium text-foreground">
+                            Host contact ({hostContact?.org_name || "Organizer"}): {sharedPhone}
+                          </span>
+                          <a
+                            href={`tel:${sharedPhone}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 font-medium text-foreground hover:bg-muted"
+                          >
+                            <Phone className="size-3" aria-hidden="true" />
+                            <span>Call</span>
+                          </a>
+                          <a
+                            href={`https://wa.me/${whatsappNumber(sharedPhone)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 font-medium text-foreground hover:bg-muted"
                           >
                             <MessageCircle className="size-3" aria-hidden="true" />
@@ -552,6 +592,18 @@ async function DashboardContent() {
                         signupId={item.id}
                         initialStatus={item.status}
                       />
+                      {hasCheckedOut && (
+                        <Link
+                          href={`/certificates/${item.id}`}
+                          className={cn(
+                            buttonVariants({ variant: "default", size: "sm" }),
+                            "w-fit shrink-0 gap-1.5 text-xs"
+                          )}
+                        >
+                          <Award className="size-3.5" aria-hidden="true" />
+                          <span>Certificate</span>
+                        </Link>
+                      )}
                       {eventData?.id && (
                         <Link
                           href={`/explore/${eventData.id}`}
