@@ -555,8 +555,15 @@ async function DashboardContent() {
                             href={`https://wa.me/${whatsappNumber(sharedPhone)}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-md border border-border bg-card
-                            {isConfirmed && sharedPhone && (
+                            className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 font-medium text-foreground hover:bg-muted"
+                            >
+                              <MessageCircle className="size-3" aria-hidden="true" />
+                              <span>WhatsApp</span>
+                            </a>
+                          </div>
+                        )}
+
+                      {isConfirmed && sharedPhone && (
                         <div className="mt-2 flex flex-wrap items-center gap-2 pt-1 text-xs">
                           <span className="font-medium text-foreground">
                             Host contact ({hostContact?.org_name || "Organizer"}): {sharedPhone}
